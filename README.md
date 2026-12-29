@@ -76,7 +76,7 @@ type var = string
 type cpt = real array array    (* row = parent assignment, col = variable value *)
 type net = { order   : var list
            , parents : (var * var list) list
-           , cpts    : cpt list }
+           , cpts    : cpt list }     (* in the same sequence as order *)
 ```
 
 ## Known limitations
@@ -87,7 +87,9 @@ type net = { order   : var list
   For networks with more than ~20 variables this becomes impractical. Variable
   elimination with factor operations is not yet implemented.
 - `jointProb` requires a **complete** assignment (every variable present);
-  missing or unknown variables raise `Fail`.
+  missing, unknown or repeated variables raise `Fail`.
+- Evidence of probability zero cannot be conditioned on: `query` and
+  `mostProbable` raise `ZeroEvidence`.
 - No learning from data (parameter estimation / structure learning).
 
 ## Installing with smlpkg
