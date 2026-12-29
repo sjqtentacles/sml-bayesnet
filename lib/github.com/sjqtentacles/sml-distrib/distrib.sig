@@ -40,6 +40,7 @@ sig
     type param = { lambda : real }
     val pdf    : param -> int -> real
     val cdf    : param -> int -> real
+    (* Raises Domain for lambda > 2e9: a draw might not fit a 32-bit int. *)
     val sample : param -> rng -> int * rng
   end
 
