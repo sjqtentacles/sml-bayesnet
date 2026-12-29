@@ -48,4 +48,60 @@ fun run () = let
   val () = checkBool "MAP Sprinkler = T" (true, look "Sprinkler")
   val () = checkBool "MAP WetGrass = T (evidence)" (true, look "WetGrass")
   val () = check "MAP posterior in (0,1]" (post > 0.0 andalso post <= 1.0)
+
+  (* probe helpers: which exception, if any *)
+  fun raisesZero name thunk =
+    check name ((ignore (thunk ()); false) handle B.ZeroEvidence => true | _ => false)
+  fun raisesFail name thunk =
+    check name ((ignore (thunk ()); false) handle Fail _ => true | _ => false)
+  fun table rows = Array.fromList (List.map Array.fromList rows)
+
+  val () = section "unlikely evidence is still conditioned on"
+  val vars = ["A", "B", "C", "D"]
+  val rare : B.net =
+    { order = vars, parents = List.map (fn v => (v, [])) vars,
+      cpts = List.map (fn _ => table [[0.9999, 1E~4]]) vars }
+  val allTrue = List.map (fn v => (v, true)) vars
+  (* evidence mass 1e-16 *)
+  val () = checkRealTol 1E~9 "P(A=T | all true) = 1" (1.0, B.query rare "A" true allTrue)
+  val () = checkRealTol 1E~9 "P(A=F | all true) = 0" (0.0, B.query rare "A" false allTrue)
+  val () = checkRealTol 1E~9 "P(A=T | the rest true) = P(A=T)"
+             (1E~4, B.query rare "A" true (List.tl allTrue))
+  val () = checkRealTol 1E~9 "MAP posterior with full evidence = 1"
+             (1.0, #2 (B.mostProbable rare allTrue))
+
+  val () = section "impossible evidence raises ZeroEvidence"
+  (* P(WetGrass=T | Rain=F, Sprinkler=F) = 0 *)
+  val impossible = [("Rain", false), ("Sprinkler", false), ("WetGrass", true)]
+  val contradiction = [("Rain", false), ("Rain", true)]
+  val () = raisesZero "query, true" (fn () => B.query net "Rain" true impossible)
+  val () = raisesZero "query, false" (fn () => B.query net "Rain" false impossible)
+  val () = raisesZero "query, contradictory" (fn () => B.query net "Rain" true contradiction)
+  val () = raisesZero "mostProbable, impossible" (fn () => B.mostProbable net impossible)
+  val () = raisesZero "mostProbable, contradictory" (fn () => B.mostProbable net contradiction)
+
+  val () = section "parents are found by name"
+  (* chain A -> B -> C *)
+  fun chain parents : B.net =
+    { order = ["A", "B", "C"], parents = parents,
+      cpts = [ table [[0.5, 0.5]], table [[0.9, 0.1], [0.2, 0.8]], table [[0.7, 0.3], [0.4, 0.6]] ] }
+  val shuffled = chain [("A", []), ("C", ["B"]), ("B", ["A"])]
+  val () = checkRealTol 1E~9 "P(A=T,B=F,C=T) = 0.5*0.2*0.3"
+             (0.03, B.jointProb shuffled [("A", true), ("B", false), ("C", true)])
+  val () = checkRealTol 1E~9 "shuffled joint sums to 1"
+             (1.0, List.foldl (op +) 0.0
+                     (List.tabulate (8, fn k =>
+                        B.jointProb shuffled [ ("A", (k div 4) mod 2 = 1)
+                                             , ("B", (k div 2) mod 2 = 1)
+                                             , ("C", k mod 2 = 1) ])))
+  val () = raisesFail "missing parents entry"
+             (fn () => B.marginal (chain [("A", []), ("B", ["A"])]) "A" true)
+  val () = raisesFail "duplicate parents entry"
+             (fn () => B.marginal (chain [("A", []), ("B", ["A"]), ("C", ["B"]), ("B", [])]) "A" true)
+
+  val () = section "jointProb rejects bad assignments"
+  val full = [("Rain", true), ("Sprinkler", false), ("WetGrass", true)]
+  val () = raisesFail "unknown variable" (fn () => B.jointProb net (("Snow", true) :: full))
+  val () = raisesFail "conflicting duplicate" (fn () => B.jointProb net (full @ [("Rain", false)]))
+  val () = raisesFail "missing variable" (fn () => B.jointProb net (List.tl full))
 in Harness.run () end end

@@ -4,6 +4,8 @@ struct
   type cpt = real array array
   type net = { order : var list, parents : (var * var list) list, cpts : cpt list }
 
+  exception ZeroEvidence
+
   fun array2 rows = Array.fromList (List.map Array.fromList rows)
 
   (* Classic 3-node sprinkler network (Rain -> Sprinkler, Rain -> WetGrass, Sprinkler -> WetGrass).
@@ -35,6 +37,13 @@ struct
         | find (x :: xs) i = if x = v then i else find xs (i + 1)
     in find order 0 end
 
+  (* The parent list recorded for v; `parents` may be in any order. *)
+  fun parentsOf parents v =
+    case List.filter (fn (v', _) => v' = v) parents of
+        [(_, ps)] => ps
+      | [] => raise Fail ("No parents entry for variable: " ^ v)
+      | _ => raise Fail ("Duplicate parents entry for variable: " ^ v)
+
   fun pow2 0 = 1 | pow2 k = 2 * pow2 (k - 1)
 
   (* Boolean value of variable j in assignment integer k. *)
@@ -47,7 +56,7 @@ struct
       val n = List.length order
       fun varIdx v = varIdxIn order v
       fun rowIdx vi =
-        let val (_, varParents) = List.nth (parents, vi)
+        let val varParents = parentsOf parents (List.nth (order, vi))
         in List.foldl
              (fn (p, acc) => acc * 2 + (if bitSet k (varIdx p) then 1 else 0))
              0 varParents
@@ -70,11 +79,14 @@ struct
     let
       val { order, ... } = net
       val n = List.length order
-      (* build the assignment integer; every variable must be present *)
+      (* build the assignment integer; every variable must be present, once,
+         and no others *)
+      val () = List.app (fn (v, _) => ignore (varIdxIn order v)) assignment
       fun lookup v =
-        case List.find (fn (v', _) => v' = v) assignment of
-            SOME (_, b) => b
-          | NONE => raise Fail ("jointProb: missing variable " ^ v)
+        case List.filter (fn (v', _) => v' = v) assignment of
+            [(_, b)] => b
+          | [] => raise Fail ("jointProb: missing variable " ^ v)
+          | _ => raise Fail ("jointProb: duplicate variable " ^ v)
       val k = List.foldl
                 (fn (i, acc) =>
                    let val v = List.nth (order, i)
@@ -99,7 +111,7 @@ struct
             end
           else ()) (List.tabulate (total, fn k => k))
     in
-      if !den < 1E~15 then 0.0 else !num / !den
+      if !den > 0.0 then !num / !den else raise ZeroEvidence
     end
 
   fun marginal net queryVar queryVal = query net queryVar queryVal []
@@ -120,8 +132,8 @@ struct
         else (bestK, bestP, mass)
       val (bestK, bestP, mass) =
         List.foldl fold (~1, ~1.0, 0.0) (List.tabulate (total, fn k => k))
+      val () = if mass > 0.0 then () else raise ZeroEvidence
       val assignment =
         List.tabulate (n, fn i => (List.nth (order, i), bitSet bestK i))
-      val post = if mass < 1E~15 then 0.0 else bestP / mass
-    in (assignment, post) end
+    in (assignment, bestP / mass) end
 end
