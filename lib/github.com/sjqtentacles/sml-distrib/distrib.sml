@@ -183,7 +183,7 @@ struct
     fun check { shape, scale } =
       (checkPos "shape" shape; checkPos "scale" scale)
     fun pdf (par as { shape, scale }) x =
-      if (check par; x <= 0.0) then 0.0
+      if (check par; x <= 0.0 orelse x > Real.maxFinite) then 0.0
       else
         Math.exp ((shape - 1.0) * Math.ln x - x / scale - gammaln shape
                   - shape * Math.ln scale)
